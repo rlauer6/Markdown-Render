@@ -8,7 +8,6 @@ use Cwd;
 use Config::Tiny;
 use CLI::Simple::Constants qw(:chars :booleans);
 use CLI::Simple::Utils qw(choose);
-use Data::Dumper;
 use English qw(-no_match_vars);
 use File::Basename;
 
@@ -39,12 +38,21 @@ sub get_git_user {
 
   my ( $git_user, $git_email );
 
-  for ( ( getcwd . '.git/config' ), "$ENV{HOME}/.gitconfig" ) {
+  my @files = ( getcwd . '/.git/config' );
+
+  if ( defined $ENV{HOME} ) {
+    push @files, "$ENV{HOME}/.gitconfig";
+  }
+
+  for (@files) {
     next if !-e $_;
 
     my $config = eval { Config::Tiny->read($_); };
 
-    ( $git_user, $git_email ) = @{ $config->{user} }{qw(name email)};
+    next if !$config || !$config->{user};
+
+    $git_user  //= $config->{user}{name};
+    $git_email //= $config->{user}{email};
 
     last if $git_user && $git_email;
   }
@@ -88,31 +96,43 @@ sub cmd_render {
 
   if ( !$infile ) {
     ($infile) = $self->get_args;
+  }
 
-    my $fh = choose {
-      return *STDIN
-        if !$infile && !IO::Interactive::is_interactive;
+  my $fh = choose {
+    return \*STDIN
+      if !$infile && !IO::Interactive::is_interactive;
 
-      open my $fh, '<', $infile
-        or croak sprintf "ERROR: could not open %s for reading\n%s", $infile, $OS_ERROR;
+    croak 'ERROR: no input file specified'
+      if !$infile;
 
-      return $fh;
-    };
+    open my $fh, '<', $infile
+      or croak sprintf "ERROR: could not open %s for reading\n%s", $infile, $OS_ERROR;
 
+    return $fh;
+  };
+
+  if ( $self->get_pod ) {
+    $markdown = Markdown::Render->pod_to_markdown($fh);
+  }
+  else {
     local $RS = undef;
 
     $markdown = <$fh>;
   }
 
+  close $fh if $infile;
+
   my ( $git_user, $git_email ) = $self->get_git_user();
+
+  my $css = $self->get_nocss ? q{} : $self->get_css;
 
   my $md = Markdown::Render->new(
     markdown  => $markdown,
     body      => $self->get_body,
-    css       => $self->get_css,
+    css       => $css,
     engine    => $self->get_engine,
     git_email => $git_email,
-    user      => $git_user,
+    git_user  => $git_user,
     html      => $self->get_html,
     mode      => $self->get_mode,
     no_title  => $self->get_no_title,
@@ -128,7 +148,7 @@ sub cmd_render {
       if !$outfile;
 
     open my $fh, '>', $outfile
-      or croak sprintf "ERROR: could not open output file\n%s", $self->get_outfile, $OS_ERROR;
+      or croak sprintf "ERROR: could not open %s for writing\n%s", $outfile, $OS_ERROR;
 
     return $fh;
   };
@@ -140,7 +160,7 @@ sub cmd_render {
       $md->print_html(
         fh    => $ofh,
         body  => $self->get_body,
-        css   => $self->get_css,
+        css   => $md->get_css,
         title => $self->get_title,
       );
     }
@@ -149,7 +169,7 @@ sub cmd_render {
       $md->print_html(
         fh    => $ofh,
         body  => $self->get_body,
-        css   => $self->get_css,
+        css   => $md->get_css,
         title => $self->get_title,
       );
     }
@@ -162,7 +182,7 @@ sub cmd_render {
   croak "ERROR: $EVAL_ERROR"
     if $EVAL_ERROR;
 
-  close $ofh;
+  close $ofh if $self->get_outfile;
 
   return $SUCCESS;
 }
@@ -183,6 +203,7 @@ sub main {
     no-title
     nocss|N
     outfile=s
+    pod
     raw|R
     render|r
     title=s
@@ -211,69 +232,98 @@ __END__
 
 =pod
 
+=head1 NAME
+
+Markdown::Render::CLI - Command-line documentation processing
+
 =head1 USAGE
 
- markdown-render options [markdown-file]
+ markdown-render [options] [input-file]
 
-Utility to add a table of contents and other goodies to your GitHub
-flavored markdown.
+Process Markdown directives, convert POD to Markdown, or render HTML.
+Input is read from a positional filename, C<--infile>, or noninteractive
+STDIN. C<--infile> takes precedence over a positional filename.
+Output is written to STDOUT unless C<--outfile> is specified.
 
-=over 4
+=head2 Processing modes
 
-=item * @TOC@ where you want to see your TOC.
-
-=item * @TOC_BACK@ to insert an internal link to TOC
-
-=item * @DATE(format-str)@ where you want to see a formatted date
-
-=item * @GIT_USER@ where you want to see your git user name
-
-=item * @GIT_EMAIL@ where you want to see your git email address
-
-=item * the --render option to render the HTML for the markdown
-
-=back
-
-=head2 Examples
+By default, expand Markdown directives and output Markdown:
 
  markdown-render README.md.in > README.md
 
- markdown-render -r README.md.in
+Render HTML without expanding directives:
+
+ markdown-render --render README.md > README.html
+
+Expand directives and render HTML in one invocation:
+
+ markdown-render --both README.md.in > README.html
+
+Convert POD to Markdown and expand directives:
+
+ markdown-render --pod lib/My/Module.pm > README.md
+
+Use C<--pod> with C<--both> or C<--render> to produce HTML from POD.
+POD conversion requires the optional L<Pod::Markdown> module.
+
+Use the local rendering engine instead of sending Markdown to GitHub:
+
+ markdown-render --render --engine text_markdown README.md
+
+The local engine requires L<Text::Markdown::Discount>. If it cannot
+be loaded, the utility falls back to GitHub's API.
 
 =head2 Options
 
- -B, --body     default is to add body tag, use --nobody to prevent    
- -b, --both     interpolates intermediate file and renders HTML
- -c, --css      css file
- -e, --engine   github, text_markdown (default: github)
- -h             help
- -i, --infile   input file, default: STDIN
- -m, --mode     for GitHub API mode is 'gfm' or 'markdown' (default: markdown)
- -n, --no-titl  do not print a title for the TOC
- -o, --outfile  outfile, default: STDOUT
- -r, --render   render only, does NOT interpolate keywords
- -R, --raw      return raw HTML from engine
- -t, --title    string to use for a custom title, default: "Table of Contents"
- -v, --version  version
- -N, --nocss    do not add any CSS link
+ -B, --body       wrap HTML in a document (default); --nobody for fragment
+ -b, --both       interpolate directives and render HTML
+     --css        stylesheet URL
+     --debug      CLI debug option
+     --engine     github (default) or text_markdown
+ -h, --help       help
+     --infile     input filename
+     --mode       GitHub API mode: markdown (default) or gfm
+     --no-title   omit the table of contents title
+ -N, --nocss      suppress stylesheet link
+     --outfile    output filename
+     --pod        convert POD input to Markdown before processing
+ -r, --render     render HTML without interpolating directives
+ -R, --raw        return engine HTML without postprocessing or wrapper
+     --title      table of contents title; also HTML title when supplied
+     --version    version
 
-=head2 Tips
+=head2 Directives
 
-=over 4
+See L<Markdown::Render> for the complete directive reference,
+anchor normalization rules and programmatic interface.
 
-=item *  Use !# to prevent a header from being include in the table of contents.
+For example, a Markdown template may contain:
 
-Add your own custom back to TOC message @TOC_BACK(Back to Index)@
+ !# Project Name
 
-=item *  Date format strings are based on format strings supported by the Perl module 'Date::Format'.
+ @TOC@
 
-The default format is %Y-%m-%d if not format is given.
+ ## Installation
 
-=item *  use the --nobody tag to return the HTML without the <html><body></body></html>
-  wrapper. 
+ Installation instructions go here.
 
-C<--raw> mode will also return HTML without wrapper.
+ @TOC_BACK@
 
-=back
+ ## Usage
+
+ Usage instructions go here.
+
+ @TOC_BACK(Back to Index)@
+
+The leading exclamation mark excludes the project heading from the
+table of contents. Directives in recognized fenced code blocks are
+preserved.
+
+=head2 Git metadata
+
+The utility reads C<.git/config> in the current working directory
+and C<$HOME/.gitconfig> when available. Repository-local username and
+email values take precedence individually. This is not a full
+implementation of Git configuration discovery.
 
 =cut

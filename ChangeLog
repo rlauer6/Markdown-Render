@@ -1,3 +1,65 @@
+Fri Dec 11 13:36:33 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[2.1.2]:
+	* VERSION: bump
+	* README.md.in: updates
+	* README.md: generated
+	* .includes/builder.mk: updated by CPAN::Maker::Bootstrapper
+	* .includes/test.mk: likewise
+	* cpanfile: generated
+	* requires:
+	- fix Net:SSLeay
+	- -CLI::Simple::Constants, -CLI::Simple::Utils (brought in by CLI::Simple)
+	* suggests: +Pod::Markdown
+	* cpanfile: generated
+	* deps.mk: likewise
+	* .includes/release-notes.mk: replaced by LLM plugin
+	* lib/Markdown/Render.pm.in
+	- POD updates
+	- refactoring
+	(pod_to_markdown): new
+	(normalize_anchor): new
+	(_code_fence): new
+	(finalize_markdown)
+	- refactored to use _code_fence, fixing code fence with language type
+	(fix_anchors)
+	- more robust regexp to remove github markup
+	(_fix_header)
+	- more robust regexp for finding headers
+	- refactored to use normalize_anchors
+	(_render_with_github)
+	- refactored
+	(_fix_github_tag): new
+	(create_toc)
+	- refactored to use _code_fence & normalize_anchor
+	* lib/Markdown/Render/CLI.pm.in
+	(get_git_user)
+	- refactored
+	- fix .git path
+	(cmd_render)
+	- render markdown from pod
+	- git_user not user
+	- respect --nocss flag
+	- close input file
+	- only close actual files
+	(main)
+	- --pod option
+	* .prompts/release-notes.mk: new
+	* .roles/CPAN-Maker-Bootstrapper-Role-LLM/role.mk: new
+	* .roles/CPAN-Maker-Bootstrapper-Role-LLM/role.yml: new
+	* .roles/CPAN-Maker-Bootstrapper-Role-PAUSEUpload/role.mk: new
+	* .roles/CPAN-Maker-Bootstrapper-Role-PAUSEUpload/role.yml: new
+	* xt/author/04-pod-to-markdown.t: new
+	* xt/author/05-pod-cli.t: new
+	* t/01-code-fences.t: new
+	* t/02-anchors.t: new
+	* t/03-entities-lite.t: new
+	* t/06-html-anchors.t: new
+	* t/07-cli-config.t: new
+	* author-test-requires: new
+	* author-test-requires.cpanfile: new
+	* lib/HTML/Entities/Lite.pm.in: new
+
 Wed Aug  5 10:08:13 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[2.1.1]:
