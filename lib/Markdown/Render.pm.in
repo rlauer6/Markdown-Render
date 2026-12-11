@@ -116,7 +116,7 @@ sub finalize_markdown {
 
   while ( my $line = <$fh> ) {
 
-    if ( $line =~ /\A\s*[`]{3}\s*\z/xsm ) {
+    if ( $line =~ /\A\s*[`]{3}/xsm ) {
       $in_code_block ^= 1;
     }
 
